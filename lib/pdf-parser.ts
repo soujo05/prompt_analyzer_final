@@ -1,5 +1,5 @@
 export const extractTextFromFile = async (file: File): Promise<string> => {
-  if (file.type === 'text/plain') {
+  if (file.type === 'text/plain' || file.type === 'text/markdown' || file.name.endsWith('.md')) {
     return await file.text();
   }
 
