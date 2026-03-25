@@ -1,112 +1,146 @@
-import Image from "next/image";
+"use client";
+
+import React, { useRef } from 'react';
+import { useStore } from '@/lib/store';
+import { extractTextFromFile } from '@/lib/pdf-parser';
+import { evaluatePrompt } from '@/lib/evaluator';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Report } from '@/components/Report';
+import { UploadCloud, FileText, AlertCircle } from 'lucide-react';
 
 export default function Home() {
+  const { 
+    appState, 
+    promptText, 
+    fileName, 
+    errorMessage, 
+    setAppState, 
+    setPromptData, 
+    setEvaluationResult, 
+    setError 
+  } = useStore();
+  
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (file.type !== 'application/pdf' && file.type !== 'text/plain') {
+      setError('Please upload a valid PDF or TXT file.');
+      return;
+    }
+
+    setAppState('parsing');
+
+    try {
+      const text = await extractTextFromFile(file);
+      if (!text || text.trim().length === 0) {
+        throw new Error('No text content found in the PDF.');
+      }
+      setPromptData(text, file.name);
+    } catch (err: any) {
+      setError(err.message || 'Failed to extract text from PDF');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleGenerateReport = async () => {
+    if (!promptText) return;
+
+    setAppState('evaluating');
+
+    try {
+      const result = await evaluatePrompt(promptText);
+      setEvaluationResult(result);
+    } catch (err: any) {
+      setError(err.message || 'Evaluation failed. Please try again.');
+    }
+  };
+
   return (
-    <main className="flex min-h-screen flex-col items-center justify-between p-24">
-      <div className="z-10 max-w-5xl w-full items-center justify-between font-mono text-sm lg:flex">
-        <p className="fixed left-0 top-0 flex w-full justify-center border-b border-gray-300 bg-gradient-to-b from-zinc-200 pb-6 pt-8 backdrop-blur-2xl dark:border-neutral-800 dark:bg-zinc-800/30 dark:from-inherit lg:static lg:w-auto  lg:rounded-xl lg:border lg:bg-gray-200 lg:p-4 lg:dark:bg-zinc-800/30">
-          Get started by editing&nbsp;
-          <code className="font-mono font-bold">app/page.tsx</code>
-        </p>
-        <div className="fixed bottom-0 left-0 flex h-48 w-full items-end justify-center bg-gradient-to-t from-white via-white dark:from-black dark:via-black lg:static lg:h-auto lg:w-auto lg:bg-none">
-          <a
-            className="pointer-events-none flex place-items-center gap-2 p-8 lg:pointer-events-auto lg:p-0"
-            href="https://vercel.com?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            By{" "}
-            <Image
-              src="/vercel.svg"
-              alt="Vercel Logo"
-              className="dark:invert"
-              width={100}
-              height={24}
-              priority
-            />
-          </a>
+    <main className="min-h-screen p-4 md:p-8 lg:p-12 print:p-0 bg-neutral-50 print:bg-white text-neutral-900">
+      <div className="max-w-7xl mx-auto space-y-8 print:max-w-full">
+        
+        <header className="print:hidden pb-4 border-b border-neutral-200 mb-8">
+          <h1 className="text-3xl font-extrabold text-neutral-900 tracking-tight">Prompt Analyzer</h1>
+          <p className="text-neutral-500 mt-1">Manual Evaluation Tool for Vibeathon MVP</p>
+        </header>
+
+        {errorMessage && (
+          <div className="print:hidden bg-error/10 border border-error/20 p-4 rounded-md flex items-start text-error">
+            <AlertCircle className="w-5 h-5 mr-3 mt-0.5 flex-shrink-0" />
+            <div>
+              <h3 className="font-medium text-error">Error</h3>
+              <p className="text-sm mt-1">{errorMessage}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 print:block">
+          
+          <div className="space-y-6 print:hidden">
+            <Card className="flex flex-col items-center justify-center border-dashed border-2 p-8 bg-neutral-50/50 transition-colors hover:bg-neutral-100">
+              <UploadCloud className="w-10 h-10 text-neutral-400 mb-4" />
+              <p className="text-sm font-medium text-neutral-700 mb-1">Upload Participant File</p>
+              <p className="text-xs text-neutral-500 mb-4 text-center">We will extract the Markdown prompt automatically</p>
+              
+              <input 
+                type="file" 
+                accept="application/pdf, text/plain"
+                className="hidden" 
+                ref={fileInputRef}
+                onChange={handleFileUpload}
+              />
+              <Button 
+                variant="secondary" 
+                onClick={() => fileInputRef.current?.click()}
+                disabled={appState === 'parsing' || appState === 'evaluating'}
+                isLoading={appState === 'parsing'}
+              >
+                {appState === 'parsing' ? 'Processing File...' : 'Select PDF or TXT File'}
+              </Button>
+            </Card>
+
+            {promptText && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold flex items-center text-neutral-700">
+                    <FileText className="w-4 h-4 mr-2" />
+                    Extracted Prompt Preview
+                  </h3>
+                  <span className="text-xs text-neutral-500">{fileName}</span>
+                </div>
+                <div className="max-h-[500px] overflow-auto bg-neutral-900 text-neutral-50 border border-neutral-800 rounded-lg p-3">
+                  <pre className="text-xs font-mono whitespace-pre-wrap break-words leading-relaxed selection:bg-neutral-700 selection:text-white">
+                    {promptText}
+                  </pre>
+                </div>
+                
+                <Button 
+                  className="w-full mt-4 py-6 text-lg" 
+                  onClick={handleGenerateReport}
+                  isLoading={appState === 'evaluating'}
+                  disabled={appState === 'evaluating' || appState === 'parsing'}
+                >
+                  {appState === 'evaluating' ? 'Analyzing with Gemini...' : 'Generate Report'}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="lg:mt-0 print:w-full">
+            {appState === 'idle' && !promptText && (
+              <div className="h-full min-h-[400px] flex items-center justify-center border-2 border-dashed border-neutral-200 rounded-lg bg-neutral-50/30 print:hidden text-center p-8 text-neutral-500">
+                Upload a PDF or TXT file to begin evaluating the prompt.
+              </div>
+            )}
+            
+            {appState === 'success' && <Report />}
+          </div>
+
         </div>
-      </div>
-
-      <div className="relative flex place-items-center before:absolute before:h-[300px] before:w-full sm:before:w-[480px] before:-translate-x-1/2 before:rounded-full before:bg-gradient-radial before:from-white before:to-transparent before:blur-2xl before:content-[''] after:absolute after:-z-20 after:h-[180px] after:w-full sm:after:w-[240px] after:translate-x-1/3 after:bg-gradient-conic after:from-sky-200 after:via-blue-200 after:blur-2xl after:content-[''] before:dark:bg-gradient-to-br before:dark:from-transparent before:dark:to-blue-700 before:dark:opacity-10 after:dark:from-sky-900 after:dark:via-[#0141ff] after:dark:opacity-40 before:lg:h-[360px] z-[-1]">
-        <Image
-          className="relative dark:drop-shadow-[0_0_0.3rem_#ffffff70] dark:invert"
-          src="/next.svg"
-          alt="Next.js Logo"
-          width={180}
-          height={37}
-          priority
-        />
-      </div>
-
-      <div className="mb-32 grid text-center lg:max-w-5xl lg:w-full lg:mb-0 lg:grid-cols-4 lg:text-left">
-        <a
-          href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          className="group rounded-lg border border-transparent px-5 py-4 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:dark:border-neutral-700 hover:dark:bg-neutral-800/30"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <h2 className={`mb-3 text-2xl font-semibold`}>
-            Docs{" "}
-            <span className="inline-block transition-transform group-hover:translate-x-1 motion-reduce:transform-none">
-              -&gt;
-            </span>
-          </h2>
-          <p className={`m-0 max-w-[30ch] text-sm opacity-50`}>
-            Find in-depth information about Next.js features and API.
-          </p>
-        </a>
-
-        <a
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          className="group rounded-lg border border-transparent px-5 py-4 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:dark:border-neutral-700 hover:dark:bg-neutral-800/30"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <h2 className={`mb-3 text-2xl font-semibold`}>
-            Learn{" "}
-            <span className="inline-block transition-transform group-hover:translate-x-1 motion-reduce:transform-none">
-              -&gt;
-            </span>
-          </h2>
-          <p className={`m-0 max-w-[30ch] text-sm opacity-50`}>
-            Learn about Next.js in an interactive course with&nbsp;quizzes!
-          </p>
-        </a>
-
-        <a
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          className="group rounded-lg border border-transparent px-5 py-4 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:dark:border-neutral-700 hover:dark:bg-neutral-800/30"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <h2 className={`mb-3 text-2xl font-semibold`}>
-            Templates{" "}
-            <span className="inline-block transition-transform group-hover:translate-x-1 motion-reduce:transform-none">
-              -&gt;
-            </span>
-          </h2>
-          <p className={`m-0 max-w-[30ch] text-sm opacity-50`}>
-            Explore starter templates for Next.js.
-          </p>
-        </a>
-
-        <a
-          href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-          className="group rounded-lg border border-transparent px-5 py-4 transition-colors hover:border-gray-300 hover:bg-gray-100 hover:dark:border-neutral-700 hover:dark:bg-neutral-800/30"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <h2 className={`mb-3 text-2xl font-semibold`}>
-            Deploy{" "}
-            <span className="inline-block transition-transform group-hover:translate-x-1 motion-reduce:transform-none">
-              -&gt;
-            </span>
-          </h2>
-          <p className={`m-0 max-w-[30ch] text-sm opacity-50 text-balance`}>
-            Instantly deploy your Next.js site to a shareable URL with Vercel.
-          </p>
-        </a>
       </div>
     </main>
   );
