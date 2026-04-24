@@ -6,6 +6,15 @@
 .pnp.js
 .yarn/install-state.gz
 
+# package manager caches
+.pnpm-store
+.npm
+
+# build caches
+.next/cache
+.turbo
+.eslintcache
+
 # testing
 /coverage
 
@@ -13,19 +22,31 @@
 /.next/
 /out/
 
+# general build output
+/dist
+
+# local workspace artifacts
+/.dist/
+
 # production
 /build
 
 # misc
 .DS_Store
+.idea/
+.vscode/
 *.pem
+*.swp
+*.tmp
 
 # debug
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
 
 # local env files
+.env
 .env*.local
 
 # vercel
