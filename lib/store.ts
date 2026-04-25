@@ -15,14 +15,16 @@ interface StoreState {
   appState: AppState;
   promptText: string;
   fileName: string;
-  participantName: string;
+  teamName: string;
+  leaderName: string;
   errorMessage: string;
   evaluation: EvaluationResult | null;
   history: HistoryItem[];
   
   setAppState: (state: AppState) => void;
   setPromptData: (text: string, fileName: string) => void;
-  setParticipantName: (name: string) => void;
+  setTeamName: (name: string) => void;
+  setLeaderName: (name: string) => void;
   setEvaluationResult: (result: EvaluationResult) => void;
   setError: (message: string) => void;
   reset: () => void;
@@ -36,7 +38,8 @@ export const useStore = create<StoreState>((set, get) => ({
   appState: 'idle',
   promptText: '',
   fileName: '',
-  participantName: '',
+  teamName: '',
+  leaderName: '',
   errorMessage: '',
   evaluation: null,
   history: [],
@@ -50,7 +53,9 @@ export const useStore = create<StoreState>((set, get) => ({
     errorMessage: '' 
   }),
   
-  setParticipantName: (name) => set({ participantName: name }),
+  setTeamName: (name) => set({ teamName: name }),
+  
+  setLeaderName: (name) => set({ leaderName: name }),
   
   setEvaluationResult: (result) => {
     set({ evaluation: result, appState: 'success' });
@@ -63,7 +68,8 @@ export const useStore = create<StoreState>((set, get) => ({
     appState: 'idle', 
     promptText: '', 
     fileName: '', 
-    participantName: '',
+    teamName: '',
+    leaderName: '',
     errorMessage: '', 
     evaluation: null 
   }),
@@ -80,12 +86,12 @@ export const useStore = create<StoreState>((set, get) => ({
   },
 
   saveToHistory: (result) => {
-    const { participantName, history } = get();
+    const { teamName, history } = get();
     
     // Create new history item
     const newItem: HistoryItem = {
       id: crypto.randomUUID(),
-      name: participantName || 'Unknown Participant',
+      name: teamName || 'Unknown Team',
       score: result.final_score || 0,
       category: result.category || 'Unknown',
       date: new Date().toISOString(),

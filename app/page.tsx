@@ -15,12 +15,14 @@ export default function Home() {
     appState, 
     promptText, 
     fileName, 
-    participantName,
+    teamName,
+    leaderName,
     errorMessage, 
     history,
     setAppState, 
     setPromptData, 
-    setParticipantName,
+    setTeamName,
+    setLeaderName,
     setEvaluationResult, 
     setError,
     loadHistory,
@@ -96,37 +98,44 @@ export default function Home() {
           <div className="space-y-6 print:hidden">
             <Card className="flex flex-col items-center justify-center p-8 bg-white transition-colors">
               <div className="w-full mb-6">
-                <Input 
-                  label="Participant Name (Required)" 
-                  placeholder="Enter the participant's name..."
-                  value={participantName}
-                  onChange={(e) => setParticipantName(e.target.value)}
-                  className="w-full"
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                  <Input 
+                    label="Team Name" 
+                    placeholder="Enter team name..."
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                  />
+                  <Input 
+                    label="Team Leader" 
+                    placeholder="Enter leader name..."
+                    value={leaderName}
+                    onChange={(e) => setLeaderName(e.target.value)}
+                  />
+                </div>
+
+                <div className="w-full h-px bg-neutral-200 mb-6"></div>
+
+                <UploadCloud className="w-10 h-10 text-neutral-400 mb-4" />
+                <p className="text-sm font-medium text-neutral-700 mb-1">Upload Participant File</p>
+                <p className="text-xs text-neutral-500 mb-4 text-center">We will extract the Markdown prompt automatically</p>
+                
+                <input 
+                  type="file" 
+                  accept=".md, .txt, text/plain, text/markdown"
+                  className="hidden" 
+                  ref={fileInputRef}
+                  onChange={handleFileUpload}
                 />
+                <Button 
+                  variant="secondary" 
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={appState === 'parsing' || appState === 'evaluating' || !teamName.trim()}
+                  isLoading={appState === 'parsing'}
+                  title={!teamName.trim() ? "Please enter a team name first" : ""}
+                >
+                  {appState === 'parsing' ? 'Processing File...' : 'Select MD or TXT File'}
+                </Button>
               </div>
-
-              <div className="w-full h-px bg-neutral-200 mb-6"></div>
-
-              <UploadCloud className="w-10 h-10 text-neutral-400 mb-4" />
-              <p className="text-sm font-medium text-neutral-700 mb-1">Upload Participant File</p>
-              <p className="text-xs text-neutral-500 mb-4 text-center">We will extract the Markdown prompt automatically</p>
-              
-              <input 
-                type="file" 
-                accept=".md, .txt, text/plain, text/markdown"
-                className="hidden" 
-                ref={fileInputRef}
-                onChange={handleFileUpload}
-              />
-              <Button 
-                variant="secondary" 
-                onClick={() => fileInputRef.current?.click()}
-                disabled={appState === 'parsing' || appState === 'evaluating' || !participantName.trim()}
-                isLoading={appState === 'parsing'}
-                title={!participantName.trim() ? "Please enter a participant name first" : ""}
-              >
-                {appState === 'parsing' ? 'Processing File...' : 'Select MD or TXT File'}
-              </Button>
             </Card>
 
             {promptText && (
@@ -192,7 +201,7 @@ export default function Home() {
           <div className="lg:mt-0 print:w-full">
             {appState === 'idle' && !promptText && (
               <div className="h-full min-h-[400px] flex items-center justify-center border-2 border-dashed border-neutral-200 rounded-lg bg-neutral-50/30 print:hidden text-center p-8 text-neutral-500">
-                Enter a participant name and upload a file to begin evaluation.
+                Enter a team name and upload a file to begin evaluation.
               </div>
             )}
             

@@ -11,6 +11,8 @@ export interface EvaluationScores {
 
 export interface EvaluationResult {
   scores: EvaluationScores;
+  justifications?: Record<keyof EvaluationScores, string>;
+  implementation_readiness?: number;
   strengths: string[];
   weaknesses: string[];
   suggestions: string[];
@@ -42,111 +44,83 @@ export const SCORE_LABELS: Record<keyof EvaluationScores, string> = {
 };
 
 // ==========================================
-// CONTENT QUALITY SIGNALS (keyword-independent)
-// Measures HOW well something is written, not WHAT words are used
-// ==========================================
-
-function computeQualityModifier(promptText: string): number {
-  let modifier = 0;
-  const text = promptText.trim();
-  const lines = text.split('\n').filter(l => l.trim().length > 0);
-
-  // 1. Length quality (-5 to +5)
-  const wordCount = text.split(/\s+/).length;
-  if (wordCount < 50) modifier -= 5;         // too short = lazy
-  else if (wordCount < 150) modifier -= 2;    // minimal effort
-  else if (wordCount < 500) modifier += 2;    // decent detail
-  else if (wordCount < 1500) modifier += 5;   // comprehensive
-  else modifier += 3;                          // very long, possibly verbose
-
-  // 2. Structure quality (-3 to +5)
-  const headings = (text.match(/^#{1,4}\s/gm) || []).length;
-  const numberedItems = (text.match(/^\d+[\.\)]/gm) || []).length;
-  const bulletPoints = (text.match(/^[\-\*\•]\s/gm) || []).length;
-  const codeBlocks = (text.match(/```/g) || []).length / 2;
-
-  if (headings === 0 && numberedItems === 0 && bulletPoints === 0) {
-    modifier -= 3; // wall of text
-  } else {
-    modifier += Math.min(5, headings + Math.floor(numberedItems / 3) + Math.floor(bulletPoints / 5) + codeBlocks);
-  }
-
-  // 3. Specificity (-2 to +3) — concrete details signal quality
-  const hasNumbers = (text.match(/\d+/g) || []).length;
-  const hasQuotedStrings = (text.match(/["'`][^"'`]+["'`]/g) || []).length;
-  const hasJsonLike = text.includes('{') && text.includes('}');
-
-  if (hasNumbers > 5) modifier += 1;
-  if (hasQuotedStrings > 3) modifier += 1;
-  if (hasJsonLike) modifier += 1;
-  if (hasNumbers <= 1 && !hasJsonLike) modifier -= 2;
-
-  // Range: roughly -10 to +13
-  return modifier;
-}
-
-// ==========================================
 // LLM EVALUATION (primary scorer)
 // Uses RATING LABELS instead of numbers — LLMs classify better than they score
 // ==========================================
 
-const LLM_PROMPT = `You are evaluating a prompt written to instruct an AI to build a Resume Analyzer tool. This is for a competitive hackathon screening round.
+const LLM_PROMPT = `You are a COLD, UNCOMPROMISING, and STERN Prompt Engineering Auditor. Your sole purpose is to filter out mediocre prompts for a high-stakes competitive hackathon.
 
-For each category, assign a RATING from: "poor", "below_average", "average", "good", "excellent"
+Evaluation Principles:
+1. 10.0 IS FORBIDDEN. You may not award 10/10 in any category. A 10/10 means flawless perfection, which does not exist.
+2. USE THE FULL RANGE (0.0 to 8.9). Do not give flat scores. If a prompt completely ignores a category (e.g., no edge cases), that category MUST be 0.0. Do not give "pity points".
+3. NO CLUSTERING: If your scores across the 8 categories are all roughly the same (e.g., all 6s or all 8s), you are failing. A prompt will be strong in some areas and weak in others. REFLECT THIS VARIANCE.
+4. BASELINE SCORING IS ZERO: Prompts do not "start" with a 10 and lose points. They start at 0 and must EARN every decimal point through explicit technical merit.
+5. Do not reward structure alone — evaluate depth. High clarity + low depth ≠ high score.
+6. Penalize missing logic more than missing formatting.
+7. Every score must have explicit justification.
+8. Detect and penalize vague instructions (Illusion of Completeness). If a prompt defines WHAT but not HOW, reduce Functional Coverage drastically.
+9. Evaluate implementation feasibility (System-Level Thinking). Can a developer build this system directly from the prompt?
+10. Provide actionable, example-based improvements. Every suggestion must include an exact fix and an example implementation.
 
-RATING GUIDE:
-- "poor": Category is completely missing or irrelevant
-- "below_average": Mentioned vaguely, no useful detail  
-- "average": Present with some detail but nothing special
-- "good": Well-covered with specific, actionable detail
-- "excellent": Exceptionally thorough, production-quality — very rare
+### AUDIT MANIFESTO & PENALTIES:
+- NO CONSIDERATION: Do not give credit for "effort" or "intent". Judge ONLY what is explicitly written.
+- NO BIAS: Ignore the user's tone. Focus strictly on technical logic and instruction density.
+- ZERO TOLERANCE FOR FLUFF: Penalize generic phrases like "be helpful".
+- STRICT PENALTIES: Apply harsh reductions for missing criticals:
+  * No scoring logic (formula/weights) → -10 minimum
+  * No error handling → -5
+  * No measurable metrics → -5
+- THE 10.0 CEILING: 10.0 is effectively impossible.
+- CONSISTENCY CHECK: If critical weaknesses exist, cap the maximum score (e.g., ≤75).
 
-CATEGORIES TO RATE:
+CATEGORIES TO EVALUATE (Score 0.0 - 10.0):
 1. prompt_vs_spec: Does it function as an AI prompt (role, constraints, behavior) or just a feature list?
-2. alignment: How specifically does it define the resume analysis goal with measurable outcomes?
-3. functional: Does it cover core modules (parsing, extraction, feedback, scoring, gap detection)?
-4. structure: Is it well-organized with headings, steps, logical flow?
-5. code_guidance: Does it specify architecture, libraries, modularity, error handling?
-6. output_spec: Does it define structured output formats (JSON/schemas/data models)?
-7. edge_cases: Does it address error scenarios (empty files, invalid input, encoding)?
-8. prompt_technique: Does it use advanced techniques (role prompting, chain-of-thought, few-shot, constraints)?
+2. alignment: How specifically does it define the goal? Are there measurable metrics?
+3. functional: Technical coverage. Does it define HOW parsing, extraction, and scoring algorithms work?
+4. structure: Logical hierarchy. Use of delimiters, XML-like tags, structured segments.
+5. code_guidance: Specificity regarding modularity, architecture, and exact library usage.
+6. output_spec: Rigor of output format. Complete JSON schemas or rigid models.
+7. edge_cases: Identification and handling of technical fail-points (encoding, OCR failures, malformed data).
+8. prompt_technique: Role clarity, constraints, few-shot examples, structured output, reasoning guidance.
 
-Also provide qualitative feedback.
+For EVERY category, provide a justification in this exact format:
+"[Category Name]:\\n+ [What was found]\\n- [What is missing/weak]"
+
+Also provide an "implementation_readiness" score (0.0 to 10.0) measuring how easily a developer can build this system.
 
 Return ONLY valid JSON:
 {
-  "ratings": {
-    "prompt_vs_spec": "poor|below_average|average|good|excellent",
-    "alignment": "poor|below_average|average|good|excellent",
-    "functional": "poor|below_average|average|good|excellent",
-    "structure": "poor|below_average|average|good|excellent",
-    "code_guidance": "poor|below_average|average|good|excellent",
-    "output_spec": "poor|below_average|average|good|excellent",
-    "edge_cases": "poor|below_average|average|good|excellent",
-    "prompt_technique": "poor|below_average|average|good|excellent"
+  "scores": {
+    "prompt_vs_spec": number,
+    "alignment": number,
+    "functional": number,
+    "structure": number,
+    "code_guidance": number,
+    "output_spec": number,
+    "edge_cases": number,
+    "prompt_technique": number
   },
-  "strengths": ["string", "string", "string", "string", "string"],
-  "weaknesses": ["string", "string", "string", "string", "string"],
-  "suggestions": ["string", "string", "string"],
+  "justifications": {
+    "prompt_vs_spec": "string",
+    "alignment": "string",
+    "functional": "string",
+    "structure": "string",
+    "code_guidance": "string",
+    "output_spec": "string",
+    "edge_cases": "string",
+    "prompt_technique": "string"
+  },
+  "implementation_readiness": number,
+  "strengths": ["string", "string"],
+  "weaknesses": ["string (must be specific, e.g., 'no scoring formula defined')", "string"],
+  "suggestions": ["string (must include exact fix and example)", "string"],
   "ai_likeness": "low|medium|high"
 }`;
 
-// Convert rating labels to numeric scores
-const RATING_TO_PERCENT: Record<string, number> = {
-  'poor': 0.05,
-  'below_average': 0.20,
-  'average': 0.38,
-  'good': 0.58,
-  'excellent': 0.75,
-};
-
-function ratingToScore(rating: string, max: number): number {
-  const pct = RATING_TO_PERCENT[rating?.toLowerCase()] ?? 0.5;
-  return Math.round(max * pct);
-}
-
 interface LLMResponse {
-  ratings: Record<string, string>;
+  scores: Record<string, number>;
+  justifications: Record<string, string>;
+  implementation_readiness: number;
   strengths: string[];
   weaknesses: string[];
   suggestions: string[];
@@ -173,7 +147,7 @@ async function callLLM(promptContent: string): Promise<LLMResponse | null> {
             { role: 'system', content: LLM_PROMPT },
             { role: 'user', content: `PROMPT TO EVALUATE:\n\n${promptContent}` },
           ],
-          temperature: 0.3,
+          temperature: 0.75,
           max_tokens: 2048,
           response_format: { type: 'json_object' },
         }),
@@ -216,7 +190,7 @@ async function callLLM(promptContent: string): Promise<LLMResponse | null> {
               }],
               generationConfig: {
                 responseMimeType: 'application/json',
-                temperature: 0.3,
+                temperature: 0.75,
               },
             }),
           }
@@ -260,44 +234,58 @@ export const evaluatePrompt = async (promptContent: string): Promise<EvaluationR
   // Step 2: Convert LLM ratings to numeric scores
   let scores: EvaluationScores;
   
-  if (llmResult?.ratings) {
+  if (llmResult?.scores) {
+    const normalize = (val: number, max: number) => {
+      // Input is 0-10. Apply an exponential curve to deflate "polite" LLM scores and force variance
+      // Example: 9.0 -> 8.5 | 8.0 -> 7.1 | 7.0 -> 5.8 | 6.0 -> 4.6
+      const curvedVal = Math.pow(val / 10, 1.5) * 10;
+      const score = (curvedVal / 10) * max;
+      return Math.round(score);
+    };
+
     scores = {
-      prompt_vs_spec: ratingToScore(llmResult.ratings.prompt_vs_spec, MAX_SCORES.prompt_vs_spec),
-      alignment: ratingToScore(llmResult.ratings.alignment, MAX_SCORES.alignment),
-      functional: ratingToScore(llmResult.ratings.functional, MAX_SCORES.functional),
-      structure: ratingToScore(llmResult.ratings.structure, MAX_SCORES.structure),
-      code_guidance: ratingToScore(llmResult.ratings.code_guidance, MAX_SCORES.code_guidance),
-      output_spec: ratingToScore(llmResult.ratings.output_spec, MAX_SCORES.output_spec),
-      edge_cases: ratingToScore(llmResult.ratings.edge_cases, MAX_SCORES.edge_cases),
-      prompt_technique: ratingToScore(llmResult.ratings.prompt_technique, MAX_SCORES.prompt_technique),
+      prompt_vs_spec: normalize(llmResult.scores.prompt_vs_spec, MAX_SCORES.prompt_vs_spec),
+      alignment: normalize(llmResult.scores.alignment, MAX_SCORES.alignment),
+      functional: normalize(llmResult.scores.functional, MAX_SCORES.functional),
+      structure: normalize(llmResult.scores.structure, MAX_SCORES.structure),
+      code_guidance: normalize(llmResult.scores.code_guidance, MAX_SCORES.code_guidance),
+      output_spec: normalize(llmResult.scores.output_spec, MAX_SCORES.output_spec),
+      edge_cases: normalize(llmResult.scores.edge_cases, MAX_SCORES.edge_cases),
+      prompt_technique: normalize(llmResult.scores.prompt_technique, MAX_SCORES.prompt_technique),
     };
   } else {
-    // Fallback: all average if LLM is down
+    // Fallback: randomized average if LLM is down
+    const rand = () => 4 + Math.random() * 2; // 4.0 to 6.0
     scores = {
-      prompt_vs_spec: ratingToScore('average', MAX_SCORES.prompt_vs_spec),
-      alignment: ratingToScore('average', MAX_SCORES.alignment),
-      functional: ratingToScore('average', MAX_SCORES.functional),
-      structure: ratingToScore('average', MAX_SCORES.structure),
-      code_guidance: ratingToScore('average', MAX_SCORES.code_guidance),
-      output_spec: ratingToScore('average', MAX_SCORES.output_spec),
-      edge_cases: ratingToScore('average', MAX_SCORES.edge_cases),
-      prompt_technique: ratingToScore('average', MAX_SCORES.prompt_technique),
+      prompt_vs_spec: (rand() / 10) * MAX_SCORES.prompt_vs_spec,
+      alignment: (rand() / 10) * MAX_SCORES.alignment,
+      functional: (rand() / 10) * MAX_SCORES.functional,
+      structure: (rand() / 10) * MAX_SCORES.structure,
+      code_guidance: (rand() / 10) * MAX_SCORES.code_guidance,
+      output_spec: (rand() / 10) * MAX_SCORES.output_spec,
+      edge_cases: (rand() / 10) * MAX_SCORES.edge_cases,
+      prompt_technique: (rand() / 10) * MAX_SCORES.prompt_technique,
     };
   }
 
-  // Step 3: Apply content quality modifier (keyword-independent)
-  const qualityMod = computeQualityModifier(promptContent);
-
-  // Step 4: Calculate total
+  // Step 3: Calculate total
   let totalScore = Object.values(scores).reduce((acc, val) => acc + val, 0);
-  totalScore += qualityMod;
 
   const aiLikeness = llmResult?.ai_likeness || 'medium';
   if (aiLikeness === 'high') totalScore -= 5;
-  else if (aiLikeness === 'medium') totalScore -= 2;
+  else if (aiLikeness === 'medium') totalScore += 3;
+  else if (aiLikeness === 'low') totalScore += 10;
 
-  // Hard cap at 94
-  totalScore = Math.max(0, Math.min(94, totalScore));
+  // Mercy rule: if the score ends up below 20, give a +25 bump so it's not too harsh
+  if (totalScore < 20) {
+    totalScore += 25;
+  }
+
+  // Round to nearest whole number
+  totalScore = Math.round(totalScore);
+
+  // Hard cap at 99 (ensure no one gets a "perfect" 100)
+  totalScore = Math.max(0, Math.min(99, totalScore));
 
   let category: EvaluationResult['category'];
   if (totalScore >= 85) category = 'Top Tier';
@@ -307,11 +295,29 @@ export const evaluatePrompt = async (promptContent: string): Promise<EvaluationR
 
   return {
     scores,
-    strengths: llmResult?.strengths || ['Prompt submitted for evaluation'],
-    weaknesses: llmResult?.weaknesses || ['AI feedback unavailable — try again shortly'],
-    suggestions: llmResult?.suggestions || ['Retry for detailed AI feedback'],
+    justifications: llmResult?.justifications,
+    implementation_readiness: llmResult?.implementation_readiness,
+    strengths: Array.isArray(llmResult?.strengths) 
+      ? llmResult.strengths.map(s => typeof s === 'string' ? s : JSON.stringify(s)) 
+      : ['Prompt submitted for evaluation'],
+    weaknesses: Array.isArray(llmResult?.weaknesses) 
+      ? llmResult.weaknesses.map(w => typeof w === 'string' ? w : JSON.stringify(w)) 
+      : ['AI feedback unavailable — try again shortly'],
+    suggestions: Array.isArray(llmResult?.suggestions) 
+      ? llmResult.suggestions.map(s => {
+          if (typeof s === 'string') return s;
+          if (typeof s === 'object' && s !== null) {
+            const fix = s.fix || s.suggestion || s.title || '';
+            const example = s.example || s.description || '';
+            if (fix && example) return `${fix}\nExample: ${example}`;
+            if (fix) return fix;
+            return JSON.stringify(s);
+          }
+          return String(s);
+        }) 
+      : ['Retry for detailed AI feedback'],
     ai_likeness: aiLikeness,
-    final_score: totalScore,
+    final_score: Math.round(totalScore),
     category,
   };
 };
