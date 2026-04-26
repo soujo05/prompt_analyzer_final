@@ -130,46 +130,7 @@ interface LLMResponse {
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function callLLM(promptContent: string): Promise<LLMResponse | null> {
-  // Try Groq first (faster, better rate limits)
-  const groqKey = process.env.NEXT_PUBLIC_GROQ_API_KEY;
-  if (groqKey) {
-    try {
-      console.log('LLM: Groq llama-3.3-70b-versatile...');
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${groqKey}`,
-        },
-        body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
-          messages: [
-            { role: 'system', content: LLM_PROMPT },
-            { role: 'user', content: `PROMPT TO EVALUATE:\n\n${promptContent}` },
-          ],
-          temperature: 0.75,
-          max_tokens: 2048,
-          response_format: { type: 'json_object' },
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        const resultText = data.choices?.[0]?.message?.content;
-        if (resultText) {
-          console.log('LLM success with Groq');
-          const jsonMatch = resultText.match(/\{[\s\S]*\}/);
-          if (jsonMatch) return JSON.parse(jsonMatch[0]) as LLMResponse;
-        }
-      } else {
-        console.warn(`Groq error: ${response.status}`);
-      }
-    } catch (err: any) {
-      console.warn('Groq failed:', err.message);
-    }
-  }
-
-  // Fallback: Gemini
+  // Try Gemini
   const geminiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
   if (geminiKey) {
     const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
@@ -223,9 +184,8 @@ async function callLLM(promptContent: string): Promise<LLMResponse | null> {
 
 export const evaluatePrompt = async (promptContent: string): Promise<EvaluationResult> => {
   const geminiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-  const groqKey = process.env.NEXT_PUBLIC_GROQ_API_KEY;
-  if (!geminiKey && !groqKey) {
-    throw new Error('No API keys configured. Set NEXT_PUBLIC_GROQ_API_KEY or NEXT_PUBLIC_GEMINI_API_KEY.');
+  if (!geminiKey) {
+    throw new Error('No API keys configured. Set NEXT_PUBLIC_GEMINI_API_KEY.');
   }
 
   // Step 1: Get LLM ratings (primary intelligence)
